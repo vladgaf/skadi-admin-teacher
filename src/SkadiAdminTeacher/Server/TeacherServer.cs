@@ -1,3 +1,4 @@
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -128,13 +129,79 @@ public static class TeacherServer
 
             var rules = JsonDocument.Parse(rulesJson).RootElement.GetProperty("rules");
 
+            // Неполученная партия файлов (самая старая из очереди машины).
+            var batch = FileTransfer.PendingFor(db, machine.MachineId).FirstOrDefault();
+            object? filesInfo = batch == null ? null : new
+            {
+                batchId = batch.BatchId,
+                files = FileTransfer.Manifest(batch)
+            };
+
             return Results.Json(new
             {
                 version,
                 profileId = machine.CustomRulesJson != null ? null : profile?.Id,
                 rules,
-                @override = overrideInfo
+                @override = overrideInfo,
+                files = filesInfo
             }, Json);
+        });
+
+        app.MapGet("/api/agents/files/{batchId}/{name}", async (string batchId, string name, HttpContext ctx, SkadiDb db) =>
+        {
+            var machine = await CurrentMachineAsync(ctx, db);
+            if (machine == null) return Results.Unauthorized();
+
+            var batch = await db.FileBatches.FirstOrDefaultAsync(b => b.BatchId == batchId);
+            if (batch == null || !FileTransfer.Targets(batch).Contains(machine.MachineId))
+                return Results.NotFound();
+
+            var path = FileTransfer.FilePath(batch, name);
+            if (path == null) return Results.NotFound();
+
+            return Results.Stream(File.OpenRead(path), "application/octet-stream",
+                fileDownloadName: name);
+        });
+
+        app.MapPost("/api/agents/files/progress", async (HttpContext ctx, SkadiDb db) =>
+        {
+            var machine = await CurrentMachineAsync(ctx, db);
+            if (machine == null) return Results.Unauthorized();
+
+            var req = await ReadJsonAsync(ctx);
+            var batchId = req.GetProperty("batchId").GetString() ?? "";
+            var bytesDone = req.TryGetProperty("bytesDone", out var bd) ? bd.GetInt64() : 0;
+            var bytesTotal = req.TryGetProperty("bytesTotal", out var bt) ? bt.GetInt64() : 0;
+            var state = req.TryGetProperty("state", out var st) ? st.GetString() ?? "downloading" : "downloading";
+
+            var progress = await db.FileProgresses.FirstOrDefaultAsync(
+                p => p.BatchId == batchId && p.MachineId == machine.MachineId);
+            var prevState = progress?.State;
+            if (progress == null)
+            {
+                progress = new FileTransferProgress
+                {
+                    BatchId = batchId,
+                    MachineId = machine.MachineId
+                };
+                db.FileProgresses.Add(progress);
+            }
+            progress.BytesDone = bytesDone;
+            progress.BytesTotal = bytesTotal;
+            progress.State = state;
+            progress.UpdatedAt = DateTime.UtcNow;
+
+            if (state != prevState && state is "done" or "error")
+            {
+                db.Events.Add(new Event
+                {
+                    MachineId = machine.MachineId,
+                    Type = state == "done" ? "files_received" : "files_error",
+                    PayloadJson = JsonSerializer.Serialize(new { batchId })
+                });
+            }
+            await db.SaveChangesAsync();
+            return Results.Ok();
         });
 
         app.MapPost("/api/agents/heartbeat", async (HttpContext ctx, SkadiDb db) =>

@@ -16,6 +16,7 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
         SkadiDb.Initialize();
+        FileTransfer.CleanupOldBatches();
         _ = Task.Run(() => TeacherServer.StartAsync(_serverStop.Token));
 
         _main = new MainWindow();

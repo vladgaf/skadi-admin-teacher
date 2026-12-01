@@ -26,6 +26,9 @@
                 </StackPanel>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Отправить файлы…" Width="150" Height="32"
+                        Margin="0,0,8,0" Style="{StaticResource AccentButton}"
+                        Click="SendFiles_Click"/>
                 <Button x:Name="RefreshButton" Content="Обновить" Width="110" Height="32"
                         Margin="0,0,8,0" Click="Refresh_Click"/>
                 <Button Content="Профили…" Width="120" Height="32"
@@ -59,7 +62,7 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Border x:Name="Tile" Width="200" Height="118" Padding="12"
+                    <Border x:Name="Tile" Width="200" Height="150" Padding="12"
                             Background="{StaticResource BgRaised}"
                             BorderBrush="{StaticResource BorderSubtle}"
                             BorderThickness="1" CornerRadius="8">
@@ -80,6 +83,16 @@
                                                      Converter={StaticResource OutdatedBrush}}"/>
                             <TextBlock Text="{Binding UnlockStatus}" Margin="18,4,0,0"
                                        FontSize="12" Foreground="{StaticResource Accent}"/>
+                            <StackPanel Margin="18,8,0,0"
+                                        Visibility="{Binding HasTransfer,
+                                                     Converter={StaticResource BoolToVis}}">
+                                <ProgressBar Value="{Binding TransferPercent}"
+                                             Maximum="100" Height="6"
+                                             Foreground="{StaticResource Accent}"/>
+                                <TextBlock Text="{Binding TransferStatus}" Margin="0,3,0,0"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextMuted}"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <DataTemplate.Triggers>

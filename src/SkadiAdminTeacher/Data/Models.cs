@@ -43,3 +43,33 @@ public class Event
     public string PayloadJson { get; set; } = "{}";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>Партия файлов, разосланная на машины («Материалы» на рабочий стол).</summary>
+public class FileBatch
+{
+    public int Id { get; set; }
+
+    /// <summary>Публичный идентификатор (guid), имя папки в files-хранилище.</summary>
+    public string BatchId { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>JSON-массив machineId получателей.</summary>
+    public string TargetsJson { get; set; } = "[]";
+
+    /// <summary>JSON: [{"name","size","sha256"}]</summary>
+    public string FilesJson { get; set; } = "[]";
+}
+
+/// <summary>Прогресс получения партии конкретной машиной (строка на пару batch+машина).</summary>
+public class FileTransferProgress
+{
+    public int Id { get; set; }
+    public string BatchId { get; set; } = "";
+    public string MachineId { get; set; } = "";
+    public long BytesDone { get; set; }
+    public long BytesTotal { get; set; }
+
+    /// <summary>downloading | done | error</summary>
+    public string State { get; set; } = "downloading";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

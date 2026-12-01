@@ -18,6 +18,9 @@ public partial class MainWindow : Window
         public string VersionStatus { get; set; } = "";
         public bool ConfigOutdated { get; set; }
         public string UnlockStatus { get; set; } = "";
+        public bool HasTransfer { get; set; }
+        public double TransferPercent { get; set; }
+        public string TransferStatus { get; set; } = "";
     }
 
     private class EventRow
@@ -77,6 +80,43 @@ public partial class MainWindow : Window
                     : ""
             };
         }).ToList();
+
+        // Прогресс файловой рассылки: последняя партия каждой машины (младше суток).
+        var cutoff = DateTime.UtcNow.AddHours(-24);
+        var batches = db.FileBatches.Where(b => b.CreatedAt > cutoff)
+            .OrderByDescending(b => b.CreatedAt).ToList();
+        var progresses = db.FileProgresses.ToList()
+            .GroupBy(p => (p.BatchId, p.MachineId))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        foreach (var tile in tiles)
+        {
+            var batch = batches.FirstOrDefault(
+                b => Server.FileTransfer.Targets(b).Contains(tile.MachineId));
+            if (batch == null) continue;
+
+            progresses.TryGetValue((batch.BatchId, tile.MachineId), out var p);
+            tile.HasTransfer = true;
+            if (p == null)
+            {
+                tile.TransferStatus = "файлы: в очереди…";
+            }
+            else if (p.State == "done")
+            {
+                tile.TransferPercent = 100;
+                tile.TransferStatus = "файлы: отправлены ✓";
+            }
+            else if (p.State == "error")
+            {
+                tile.TransferStatus = "файлы: ошибка отправки";
+            }
+            else
+            {
+                tile.TransferPercent = p.BytesTotal > 0
+                    ? 100.0 * p.BytesDone / p.BytesTotal : 0;
+                tile.TransferStatus = $"файлы: {tile.TransferPercent:0}%";
+            }
+        }
 
         MachinesList.ItemsSource = tiles;
         foreach (var tile in tiles.Where(t => selected.Contains(t.MachineId)))
@@ -191,6 +231,12 @@ public partial class MainWindow : Window
         db.Events.RemoveRange(db.Events.Where(ev => ids.Contains(ev.MachineId)));
         db.SaveChanges();
         Refresh();
+    }
+
+    private void SendFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (new SendFilesWindow { Owner = this }.ShowDialog() == true)
+            Refresh();
     }
 
     private void Profiles_Click(object sender, RoutedEventArgs e)

@@ -5,6 +5,7 @@
     <Application.Resources>
         <local:StatusBrushConverter x:Key="StatusBrush"/>
         <local:OutdatedBrushConverter x:Key="OutdatedBrush"/>
+        <local:BoolToVisibilityConverter x:Key="BoolToVis"/>
 
         <!-- Палитра: тёмная тема, синие тонированные нейтралы, акцент из логотипа -->
         <Color x:Key="CBase">#FF1D2027</Color>

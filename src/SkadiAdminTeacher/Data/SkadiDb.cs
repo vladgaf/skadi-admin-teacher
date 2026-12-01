@@ -8,9 +8,12 @@ public class SkadiDb : DbContext
     public DbSet<Machine> Machines => Set<Machine>();
     public DbSet<Profile> Profiles => Set<Profile>();
     public DbSet<Event> Events => Set<Event>();
+    public DbSet<FileBatch> FileBatches => Set<FileBatch>();
+    public DbSet<FileTransferProgress> FileProgresses => Set<FileTransferProgress>();
 
     public static readonly string DataDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        Environment.GetEnvironmentVariable("SKADI_DATA_DIR")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "SkadiServer");
 
     private static readonly string DbPath = Path.Combine(DataDir, "skadi.db");
@@ -23,6 +26,9 @@ public class SkadiDb : DbContext
         model.Entity<Machine>().HasIndex(m => m.MachineId).IsUnique();
         model.Entity<Event>().HasIndex(e => e.MachineId);
         model.Entity<Event>().HasIndex(e => e.CreatedAt);
+        model.Entity<FileBatch>().HasIndex(b => b.BatchId).IsUnique();
+        model.Entity<FileTransferProgress>()
+            .HasIndex(p => new { p.BatchId, p.MachineId }).IsUnique();
     }
 
     public static void Initialize()
@@ -39,6 +45,35 @@ public class SkadiDb : DbContext
         {
             try { db.Database.ExecuteSqlRaw(sql); }
             catch { /* колонка уже есть */ }
+        }
+        // Таблицы файловой рассылки для баз, созданных до их появления.
+        foreach (var sql in new[]
+        {
+            """
+            CREATE TABLE IF NOT EXISTS "FileBatches" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_FileBatches" PRIMARY KEY AUTOINCREMENT,
+                "BatchId" TEXT NOT NULL,
+                "CreatedAt" TEXT NOT NULL,
+                "TargetsJson" TEXT NOT NULL,
+                "FilesJson" TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS "FileProgresses" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_FileProgresses" PRIMARY KEY AUTOINCREMENT,
+                "BatchId" TEXT NOT NULL,
+                "MachineId" TEXT NOT NULL,
+                "BytesDone" INTEGER NOT NULL,
+                "BytesTotal" INTEGER NOT NULL,
+                "State" TEXT NOT NULL,
+                "UpdatedAt" TEXT NOT NULL
+            )
+            """,
+            """CREATE UNIQUE INDEX IF NOT EXISTS "IX_FileBatches_BatchId" ON "FileBatches" ("BatchId")""",
+            """CREATE UNIQUE INDEX IF NOT EXISTS "IX_FileProgresses_BatchId_MachineId" ON "FileProgresses" ("BatchId", "MachineId")"""
+        })
+        {
+            db.Database.ExecuteSqlRaw(sql);
         }
         if (!db.Profiles.Any())
         {
