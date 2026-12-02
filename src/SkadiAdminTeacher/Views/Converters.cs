@@ -36,3 +36,59 @@ public class BoolToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+/// <summary>Пустая строка → Visible (для плейсхолдера поля поиска).</summary>
+public class EmptyToVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => string.IsNullOrEmpty(value as string) ? Visibility.Visible : Visibility.Collapsed;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>Тип события → ключ геометрии иконки (StreamGeometry из ресурсов).</summary>
+public class EventGlyphConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var key = (value as string) switch
+        {
+            "files_sent" => "IconSend",
+            "files_received" => "IconDownload",
+            "files_error" => "IconInfo",
+            "blocked" => "IconLock",
+            "registered" or "discovered" => "IconWifi",
+            "restart" => "IconRefresh",
+            "locked" => "IconLock",
+            "unlocked" => "IconUnlock",
+            "profile_applied" => "IconShield",
+            "custom_config" or "custom_config_reset" => "IconGear",
+            _ => "IconInfo"
+        };
+        return System.Windows.Application.Current.Resources[key];
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>Тип события → цвет иконки.</summary>
+public class EventBrushConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var key = (value as string) switch
+        {
+            "files_sent" or "files_received" or "profile_applied"
+                or "custom_config" or "custom_config_reset" => "Accent",
+            "locked" or "blocked" or "files_error" => "Danger",
+            "unlocked" or "registered" or "discovered" => "Success",
+            _ => "TextMuted"
+        };
+        return (SolidColorBrush)System.Windows.Application.Current.Resources[key];
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}

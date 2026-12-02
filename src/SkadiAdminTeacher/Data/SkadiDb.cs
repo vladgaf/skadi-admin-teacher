@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace SkadiAdminTeacher.Data;
@@ -80,6 +81,42 @@ public class SkadiDb : DbContext
             db.Profiles.AddRange(DefaultProfiles.Junior(), DefaultProfiles.Senior());
             db.SaveChanges();
         }
+        else
+        {
+            // Дополняем существующие профили дефолтными правилами, которых в них нет.
+            foreach (var def in new[] { DefaultProfiles.Junior(), DefaultProfiles.Senior() })
+            {
+                var profile = db.Profiles.FirstOrDefault(p => p.Name == def.Name);
+                if (profile is null)
+                    continue;
+
+                try
+                {
+                    var rules = JsonDocument.Parse(profile.RulesJson).RootElement
+                        .GetProperty("rules");
+                    var names = new HashSet<string>(rules.EnumerateArray()
+                        .Select(r => r.GetProperty("name").GetString() ?? ""));
+                    var missing = JsonDocument.Parse(def.RulesJson).RootElement
+                        .GetProperty("rules").EnumerateArray()
+                        .Where(r => !names.Contains(r.GetProperty("name").GetString() ?? ""))
+                        .Select(r => r.GetRawText())
+                        .ToList();
+                    if (missing.Count == 0)
+                        continue;
+
+                    profile.RulesJson = profile.RulesJson.TrimEnd();
+                    profile.RulesJson = profile.RulesJson[..(profile.RulesJson.LastIndexOf(']'))]
+                        + (rules.GetArrayLength() > 0 ? "," : "")
+                        + string.Join(",", missing) + "]}";
+                    profile.Version++;
+                }
+                catch
+                {
+                    // Битый JSON — не трогаем профиль.
+                }
+            }
+            db.SaveChanges();
+        }
     }
 }
 
@@ -94,6 +131,7 @@ public static class DefaultProfiles
           {"name":"Запрет установщиков (.msi)","type":"Extension","target":".msi","enabled":true},
           {"name":"Запрет удаления/перемещения файлов в Проводнике","type":"ExplorerFileOps","target":"","enabled":true},
           {"name":"Запрет смены фона рабочего стола","type":"Wallpaper","target":"","enabled":true},
+          {"name":"Запрет открытия Панели управления","type":"ControlPanel","target":"","enabled":true},
           {"name":"Запрет Roblox","type":"ExeName","target":"RobloxInstaller.exe;RobloxPlayer.exe;RobloxPlayerBeta.exe;RobloxPlayerLauncher.exe;RobloxStudio.exe;RobloxStudioLauncherBeta.exe;Roblox.exe;RobloxApp.exe;RobloxStudioBeta.exe","enabled":true},
           {"name":"Запрет Minecraft / TLauncher","type":"ExeName","target":"TLauncher.exe;Minecraft.exe;MinecraftLauncher.exe","enabled":true},
           {"name":"Запрет World of Tanks","type":"ExeName","target":"WorldOfTanks.exe","enabled":true},
@@ -105,6 +143,10 @@ public static class DefaultProfiles
     public static Profile Senior() => new()
     {
         Name = "Старшие",
-        RulesJson = "{\"rules\":[]}"
+        RulesJson = """
+        {"rules":[
+          {"name":"Запрет смены фона рабочего стола","type":"Wallpaper","target":"","enabled":true}
+        ]}
+        """
     };
 }
