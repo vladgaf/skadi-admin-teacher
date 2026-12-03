@@ -35,15 +35,34 @@ public partial class SendFilesWindow : Window
     private class FileRow
     {
         public string Path { get; set; } = "";
-        public string Name => System.IO.Path.GetFileName(Path);
+        public bool IsFolder { get; set; }
+        public string Name => System.IO.Path.GetFileName(Path.TrimEnd(
+            System.IO.Path.DirectorySeparatorChar,
+            System.IO.Path.AltDirectorySeparatorChar));
         public string SizeText
         {
             get
             {
-                var size = new FileInfo(Path).Length;
-                return size >= 1024 * 1024
-                    ? $"({size / 1024.0 / 1024:0.#} МБ)"
-                    : $"({size / 1024.0:0.#} КБ)";
+                long size;
+                string note;
+                if (IsFolder)
+                {
+                    var files = Directory.EnumerateFiles(
+                        Path, "*", SearchOption.AllDirectories).ToList();
+                    size = files.Sum(f => new FileInfo(f).Length);
+                    note = files.Count == 0
+                        ? "папка, пусто"
+                        : $"папка, {files.Count} файлов";
+                }
+                else
+                {
+                    size = new FileInfo(Path).Length;
+                    note = "";
+                }
+                var sizeText = size >= 1024 * 1024
+                    ? $"{size / 1024.0 / 1024:0.#} МБ"
+                    : $"{size / 1024.0:0.#} КБ";
+                return note == "" ? $"({sizeText})" : $"({note}, {sizeText})";
             }
         }
     }
@@ -81,17 +100,12 @@ public partial class SendFilesWindow : Window
     {
         foreach (var path in paths)
         {
-            if (Directory.Exists(path))
-            {
-                System.Windows.MessageBox.Show(this,
-                    $"«{System.IO.Path.GetFileName(path)}» — это папка. " +
-                    "Отправлять можно только файлы (папку можно заархивировать).",
-                    "Skadi Teacher", MessageBoxButton.OK, MessageBoxImage.Information);
+            var isFolder = Directory.Exists(path);
+            if (!isFolder && !File.Exists(path))
                 continue;
-            }
-            if (!File.Exists(path) || _files.Any(f => f.Path == path))
+            if (_files.Any(f => f.Path == path))
                 continue;
-            _files.Add(new FileRow { Path = path });
+            _files.Add(new FileRow { Path = path, IsFolder = isFolder });
         }
         UpdateHint();
     }
@@ -130,6 +144,16 @@ public partial class SendFilesWindow : Window
             AddFiles(dialog.FileNames);
     }
 
+    private void BrowseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Папка для отправки"
+        };
+        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+            AddFiles(new[] { dialog.SelectedPath });
+    }
+
     private void RemoveSelected_Click(object sender, RoutedEventArgs e)
     {
         foreach (var row in FilesList.SelectedItems.Cast<FileRow>().ToList())
@@ -149,7 +173,7 @@ public partial class SendFilesWindow : Window
         }
         if (_files.Count == 0)
         {
-            System.Windows.MessageBox.Show(this, "Добавьте хотя бы один файл.",
+            System.Windows.MessageBox.Show(this, "Добавьте хотя бы один файл или папку.",
                 "Skadi Teacher", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -159,7 +183,8 @@ public partial class SendFilesWindow : Window
         try
         {
             await Server.FileTransfer.CreateBatchAsync(
-                _files.Select(f => f.Path).ToList(), targets);
+                _files.Select(f => f.Path).ToList(), targets,
+                KeepMaterialsBox.IsChecked == true);
             DialogResult = true;
             Close();
         }

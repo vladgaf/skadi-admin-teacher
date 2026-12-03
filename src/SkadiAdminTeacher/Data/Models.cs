@@ -58,6 +58,9 @@ public class FileBatch
 
     /// <summary>JSON: [{"name","size","sha256"}]</summary>
     public string FilesJson { get; set; } = "[]";
+
+    /// <summary>true — агент не очищает «Материалы» перед приёмом партии.</summary>
+    public bool KeepMaterials { get; set; }
 }
 
 /// <summary>Прогресс получения партии конкретной машиной (строка на пару batch+машина).</summary>

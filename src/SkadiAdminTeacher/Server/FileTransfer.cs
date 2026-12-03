@@ -23,9 +23,12 @@ public static class FileTransfer
 
     public record FileEntry(string Name, long Size, string Sha256);
 
-    /// <summary>Копирует файлы в хранилище и создаёт партию. Возвращает BatchId.</summary>
+    /// <summary>Копирует файлы и папки (рекурсивно) в хранилище и создаёт партию.
+    /// Возвращает BatchId. В манифесте Name — путь относительно корня партии
+    /// с разделителем '/', папки сохраняют свою структуру.</summary>
     public static async Task<string> CreateBatchAsync(
-        IReadOnlyList<string> sourcePaths, IReadOnlyList<string> machineIds)
+        IReadOnlyList<string> sourcePaths, IReadOnlyList<string> machineIds,
+        bool keepMaterials = false)
     {
         var batchId = Guid.NewGuid().ToString("N");
         var dir = Path.Combine(FilesRoot, batchId);
@@ -36,13 +39,25 @@ public static class FileTransfer
         {
             foreach (var src in sourcePaths)
             {
-                var name = Path.GetFileName(src);
-                var dest = Path.Combine(dir, name);
-                await Task.Run(() => File.Copy(src, dest, overwrite: true));
-
-                using var stream = File.OpenRead(dest);
-                var hash = await SHA256.HashDataAsync(stream);
-                manifest.Add(new FileEntry(name, stream.Length, Convert.ToHexString(hash)));
+                if (Directory.Exists(src))
+                {
+                    var rootName = Path.GetFileName(src.TrimEnd(
+                        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                    foreach (var file in Directory.EnumerateFiles(
+                                 src, "*", SearchOption.AllDirectories))
+                    {
+                        var rel = Path.GetRelativePath(
+                            Path.GetDirectoryName(src)!, file)
+                            .Replace(Path.DirectorySeparatorChar, '/');
+                        await CopyInto(dir, rel, file, manifest);
+                    }
+                    if (!Directory.EnumerateFileSystemEntries(src).Any())
+                        manifest.Add(new FileEntry(rootName + "/", 0, ""));
+                }
+                else
+                {
+                    await CopyInto(dir, Path.GetFileName(src), src, manifest);
+                }
             }
         }
         catch
@@ -56,7 +71,8 @@ public static class FileTransfer
         {
             BatchId = batchId,
             TargetsJson = JsonSerializer.Serialize(machineIds, Json),
-            FilesJson = JsonSerializer.Serialize(manifest, Json)
+            FilesJson = JsonSerializer.Serialize(manifest, Json),
+            KeepMaterials = keepMaterials
         });
         foreach (var id in machineIds)
         {
@@ -70,6 +86,19 @@ public static class FileTransfer
         }
         await db.SaveChangesAsync();
         return batchId;
+    }
+
+    /// <summary>Копирует файл в партии под относительным именем (может содержать подпапки).</summary>
+    private static async Task CopyInto(
+        string batchDir, string relName, string source, List<FileEntry> manifest)
+    {
+        var dest = Path.Combine(batchDir, relName.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        await Task.Run(() => File.Copy(source, dest, overwrite: true));
+
+        using var stream = File.OpenRead(dest);
+        var hash = await SHA256.HashDataAsync(stream);
+        manifest.Add(new FileEntry(relName, stream.Length, Convert.ToHexString(hash)));
     }
 
     /// <summary>Партии, которые машина ещё не получила до конца (от старых к новым).</summary>

@@ -54,10 +54,12 @@
                 DragEnter="DropZone_DragEnter" DragLeave="DropZone_DragLeave"
                 Drop="DropZone_Drop">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <TextBlock Text="Перетащите файлы сюда" VerticalAlignment="Center"
+                <TextBlock Text="Перетащите файлы или папки сюда" VerticalAlignment="Center"
                            Foreground="{StaticResource TextMuted}"/>
-                <Button Content="Обзор…" Margin="14,0,0,0" Padding="16,4"
+                <Button Content="Файлы…" Margin="14,0,0,0" Padding="16,4"
                         Click="Browse_Click"/>
+                <Button Content="Папка…" Margin="8,0,0,0" Padding="16,4"
+                        Click="BrowseFolder_Click"/>
             </StackPanel>
         </Border>
 
@@ -84,6 +86,9 @@
         <!-- Действия -->
         <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,14,0,0"
                     HorizontalAlignment="Right">
+            <CheckBox x:Name="KeepMaterialsBox" VerticalAlignment="Center" Margin="0,0,12,0"
+                      Content="Не очищать «Материалы»"
+                      ToolTip="Оставить уже лежащие у учеников файлы — новые просто добавятся"/>
             <Button Content="Убрать выбранные" Width="140" Height="32" Margin="0,0,8,0"
                     Click="RemoveSelected_Click"/>
             <Button x:Name="SendButton" Content="Отправить" Width="130" Height="32"

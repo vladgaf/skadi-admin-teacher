@@ -41,7 +41,8 @@ public class SkadiDb : DbContext
         foreach (var sql in new[]
         {
             "ALTER TABLE Machines ADD COLUMN CustomRulesJson TEXT NULL",
-            "ALTER TABLE Machines ADD COLUMN CustomConfigVersion INTEGER NOT NULL DEFAULT 0"
+            "ALTER TABLE Machines ADD COLUMN CustomConfigVersion INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE FileBatches ADD COLUMN KeepMaterials INTEGER NOT NULL DEFAULT 0"
         })
         {
             try { db.Database.ExecuteSqlRaw(sql); }

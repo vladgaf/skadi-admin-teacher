@@ -134,6 +134,7 @@ public static class TeacherServer
             object? filesInfo = batch == null ? null : new
             {
                 batchId = batch.BatchId,
+                keepMaterials = batch.KeepMaterials,
                 files = FileTransfer.Manifest(batch)
             };
 
@@ -147,7 +148,7 @@ public static class TeacherServer
             }, Json);
         });
 
-        app.MapGet("/api/agents/files/{batchId}/{name}", async (string batchId, string name, HttpContext ctx, SkadiDb db) =>
+        app.MapGet("/api/agents/files/{batchId}/{**name}", async (string batchId, string name, HttpContext ctx, SkadiDb db) =>
         {
             var machine = await CurrentMachineAsync(ctx, db);
             if (machine == null) return Results.Unauthorized();
