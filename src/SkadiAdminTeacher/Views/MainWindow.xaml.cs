@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     {
         public string MachineId { get; set; } = "";
         public string Hostname { get; set; } = "";
+        public string DisplayName { get; set; } = "";
         public bool Online { get; set; }
         public int? ProfileId { get; set; }
         public bool Custom { get; set; }
@@ -56,6 +57,18 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         PortText.Text = $"Порт: {Server.TeacherServer.Port}";
+        VersionText.Text = "v" + ((System.Reflection.Assembly
+                .GetExecutingAssembly()
+                .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .FirstOrDefault() as System.Reflection.AssemblyInformationalVersionAttribute)
+            ?.InformationalVersion.Split('+')[0] ?? "");
+
+        // Вписываемся в экран: на 1366x768 окно 920px не помещается целиком.
+        var workArea = SystemParameters.WorkArea;
+        if (Height > workArea.Height - 20)
+            Height = Math.Max(MinHeight, workArea.Height - 20);
+        if (Width > workArea.Width - 20)
+            Width = Math.Max(MinWidth, workArea.Width - 20);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
@@ -75,8 +88,9 @@ public partial class MainWindow : Window
         else if (ProfileCombo.SelectedItem == null)
             ProfileCombo.SelectedIndex = profiles.Count > 0 ? 0 : -1;
 
-        var machines = db.Machines.Include(m => m.Profile)
-            .OrderBy(m => m.Hostname).ToList();
+        var machines = db.Machines.Include(m => m.Profile).ToList()
+            .OrderBy(m => string.IsNullOrEmpty(m.DisplayName) ? m.Hostname : m.DisplayName)
+            .ToList();
         var selected = MachinesList.SelectedItems.Cast<MachineTile>()
             .Select(r => r.MachineId).ToHashSet();
 
@@ -91,6 +105,7 @@ public partial class MainWindow : Window
             {
                 MachineId = m.MachineId,
                 Hostname = m.Hostname,
+                DisplayName = string.IsNullOrEmpty(m.DisplayName) ? m.Hostname : m.DisplayName,
                 Online = online,
                 ProfileId = m.ProfileId,
                 Custom = custom,
@@ -186,7 +201,8 @@ public partial class MainWindow : Window
             return;
         _lastEventsStamp = stamp;
 
-        var names = machines.ToDictionary(m => m.MachineId, m => m.Hostname);
+        var names = machines.ToDictionary(m => m.MachineId,
+            m => string.IsNullOrEmpty(m.DisplayName) ? m.Hostname : m.DisplayName);
         EventsGrid.ItemsSource = events.Select(e => ToRow(e, names)).ToList();
     }
 
@@ -205,6 +221,7 @@ public partial class MainWindow : Window
         var query = SearchBox.Text.Trim();
         if (query.Length > 0)
             view = view.Where(t =>
+                t.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 t.Hostname.Contains(query, StringComparison.OrdinalIgnoreCase));
 
         var list = view.ToList();
@@ -260,6 +277,7 @@ public partial class MainWindow : Window
         "files_error" => "Ошибка получения файлов",
         "blocked" => "Процесс заблокирован",
         "registered" => "Машина зарегистрирована",
+        "renamed" => "Переименована",
         "discovered" => "Обнаружена в сети",
         "restart" => "Перезапуск агента",
         "profile_applied" => "Профиль применён",
@@ -282,6 +300,8 @@ public partial class MainWindow : Window
                     => $"Файлов: {f.GetInt32()}",
                 "discovered" when r.TryGetProperty("ip", out var ip)
                     => $"IP: {ip.GetString()}",
+                "renamed" when r.TryGetProperty("displayName", out var dn)
+                    => $"Имя: {dn.GetString()}",
                 "profile_applied" when r.TryGetProperty("profile", out var p)
                     => $"Профиль «{p.GetString()}»",
                 "unlocked" when r.TryGetProperty("ttlMin", out var t)
@@ -452,7 +472,7 @@ public partial class MainWindow : Window
 
     private void DeleteMachines(List<MachineTile> tiles)
     {
-        var names = string.Join(", ", tiles.Select(t => t.Hostname));
+        var names = string.Join(", ", tiles.Select(t => t.DisplayName));
         if (System.Windows.MessageBox.Show(this,
                 $"Удалить из списка: {names}?\nМашине придётся зарегистрироваться заново.",
                 "Skadi Teacher", System.Windows.MessageBoxButton.YesNo,

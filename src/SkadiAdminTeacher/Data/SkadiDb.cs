@@ -42,6 +42,7 @@ public class SkadiDb : DbContext
         {
             "ALTER TABLE Machines ADD COLUMN CustomRulesJson TEXT NULL",
             "ALTER TABLE Machines ADD COLUMN CustomConfigVersion INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE Machines ADD COLUMN DisplayName TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE FileBatches ADD COLUMN KeepMaterials INTEGER NOT NULL DEFAULT 0"
         })
         {
@@ -77,6 +78,9 @@ public class SkadiDb : DbContext
         {
             db.Database.ExecuteSqlRaw(sql);
         }
+        // Заполняем DisplayName для машин, зарегистрированных до его появления.
+        db.Database.ExecuteSqlRaw(
+            "UPDATE Machines SET DisplayName = MachineId WHERE DisplayName = ''");
         if (!db.Profiles.Any())
         {
             db.Profiles.AddRange(DefaultProfiles.Junior(), DefaultProfiles.Senior());

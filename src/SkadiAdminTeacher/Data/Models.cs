@@ -5,6 +5,9 @@ public class Machine
     public int Id { get; set; }
     public string MachineId { get; set; } = "";
     public string Hostname { get; set; } = "";
+
+    /// <summary>Понятное учителю имя компьютера; по умолчанию — MachineId.</summary>
+    public string DisplayName { get; set; } = "";
     public string TokenHash { get; set; } = "";
     public DateTime LastSeen { get; set; } = DateTime.MinValue;
     public int CurrentVersion { get; set; }

@@ -84,6 +84,8 @@ public static class TeacherServer
             var req = await ReadJsonAsync(ctx);
             var machineId = req.GetProperty("machineId").GetString() ?? "";
             var hostname = req.GetProperty("hostname").GetString() ?? "";
+            var displayName = req.TryGetProperty("displayName", out var dn)
+                ? dn.GetString()?.Trim() ?? "" : "";
             var version = req.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
             if (machineId == "") return Results.BadRequest();
 
@@ -93,10 +95,21 @@ public static class TeacherServer
             var machine = await db.Machines.FirstOrDefaultAsync(m => m.MachineId == machineId);
             if (machine == null)
             {
-                machine = new Machine { MachineId = machineId };
+                machine = new Machine
+                {
+                    MachineId = machineId,
+                    DisplayName = string.IsNullOrWhiteSpace(displayName)
+                        ? machineId
+                        : displayName
+                };
                 db.Machines.Add(machine);
                 db.Events.Add(new Event { MachineId = machineId, Type = "registered",
                     PayloadJson = JsonSerializer.Serialize(new { hostname }) });
+            }
+            else if (!string.IsNullOrWhiteSpace(displayName) &&
+                     displayName != machine.DisplayName)
+            {
+                machine.DisplayName = displayName;
             }
             machine.Hostname = hostname;
             machine.AgentVersion = version;
@@ -212,6 +225,21 @@ public static class TeacherServer
 
             var req = await ReadJsonAsync(ctx);
             machine.LastSeen = DateTime.UtcNow;
+            if (req.TryGetProperty("displayName", out var dn) &&
+                dn.ValueKind == JsonValueKind.String)
+            {
+                var displayName = dn.GetString()?.Trim() ?? "";
+                if (displayName.Length > 0 && displayName != machine.DisplayName)
+                {
+                    machine.DisplayName = displayName;
+                    db.Events.Add(new Event
+                    {
+                        MachineId = machine.MachineId,
+                        Type = "renamed",
+                        PayloadJson = JsonSerializer.Serialize(new { displayName })
+                    });
+                }
+            }
             if (req.TryGetProperty("currentVersion", out var cv))
                 machine.CurrentVersion = cv.GetInt32();
             if (req.TryGetProperty("restartReason", out var rr) &&
@@ -266,6 +294,7 @@ public static class TeacherServer
             {
                 m.MachineId,
                 m.Hostname,
+                displayName = string.IsNullOrEmpty(m.DisplayName) ? m.MachineId : m.DisplayName,
                 m.AgentVersion,
                 online = (DateTime.UtcNow - m.LastSeen).TotalSeconds < 90,
                 m.CurrentVersion,
