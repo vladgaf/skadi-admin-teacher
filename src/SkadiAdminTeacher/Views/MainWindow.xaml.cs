@@ -36,6 +36,7 @@ public partial class MainWindow : Window
         public string VersionStatus { get; set; } = "";
         public bool ConfigOutdated { get; set; }
         public string UnlockStatus { get; set; } = "";
+        public string VaultStatus { get; set; } = "";
         public bool HasTransfer { get; set; }
         public double TransferPercent { get; set; }
         public string TransferStatus { get; set; } = "";
@@ -137,8 +138,16 @@ public partial class MainWindow : Window
             .GroupBy(e => e.MachineId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        // Записи теневых корзин по машинам (бейдж на плитке).
+        var vaultCounts = db.VaultItems
+            .GroupBy(v => v.MachineId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
         foreach (var tile in tiles)
         {
+            if (vaultCounts.TryGetValue(tile.MachineId, out var vaultCount) && vaultCount > 0)
+                tile.VaultStatus = $"корзина: {Plural(vaultCount, "файл", "файла", "файлов")}";
+
             if (blockedByMachine.TryGetValue(tile.MachineId, out var blocked))
             {
                 tile.HasBlocked = true;
@@ -285,6 +294,11 @@ public partial class MainWindow : Window
         "custom_config_reset" => "Сброс к профилю",
         "unlocked" => "Разблокирована",
         "locked" => "Заблокирована",
+        "recycle_emptied" => "Корзина очищена (в обход)",
+        "restored" => "Файл восстановлен",
+        "restore_error" => "Ошибка восстановления",
+        "vault_purged" => "Удалён безвозвратно (корзина)",
+        "vault_skipped" => "Пропущен большой файл (корзина)",
         _ => type
     };
 
@@ -302,6 +316,13 @@ public partial class MainWindow : Window
                     => $"IP: {ip.GetString()}",
                 "renamed" when r.TryGetProperty("displayName", out var dn)
                     => $"Имя: {dn.GetString()}",
+                "recycle_emptied" or "vault_skipped"
+                    when r.TryGetProperty("fileName", out var vf)
+                    => $"Файл: {vf.GetString()}",
+                "restored" when r.TryGetProperty("targetPath", out var tp)
+                    => $"Восстановлен: {tp.GetString()}",
+                "restore_error" when r.TryGetProperty("error", out var re)
+                    => $"{re.GetString()}",
                 "profile_applied" when r.TryGetProperty("profile", out var p)
                     => $"Профиль «{p.GetString()}»",
                 "unlocked" when r.TryGetProperty("ttlMin", out var t)
@@ -516,6 +537,12 @@ public partial class MainWindow : Window
     {
         if (TileOf(sender) is not { } tile) return;
         DeleteMachines(new List<MachineTile> { tile });
+    }
+
+    private void CardVault_Click(object sender, RoutedEventArgs e)
+    {
+        if (TileOf(sender) is not { } tile) return;
+        new VaultWindow(tile.MachineId, tile.DisplayName) { Owner = this }.ShowDialog();
     }
 
     private void SendFiles_Click(object sender, RoutedEventArgs e)

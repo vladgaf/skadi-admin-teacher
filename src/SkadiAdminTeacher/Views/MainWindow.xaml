@@ -151,6 +151,7 @@
                         <Border.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Правила машины…" Click="CardRules_Click"/>
+                                <MenuItem Header="Корзина…" Click="CardVault_Click"/>
                                 <MenuItem Header="Разблокировать на N минут…"
                                           Click="CardUnlock_Click"/>
                                 <MenuItem Header="Заблокировать" Click="CardLock_Click"/>
@@ -247,6 +248,8 @@
                             <!-- Разблокировка / прогресс рассылки -->
                             <StackPanel Grid.Row="2">
                                 <TextBlock Text="{Binding UnlockStatus}" FontSize="10"
+                                           Foreground="{StaticResource Accent}"/>
+                                <TextBlock Text="{Binding VaultStatus}" FontSize="10"
                                            Foreground="{StaticResource Accent}"/>
                                 <StackPanel Margin="0,4,0,0"
                                             Visibility="{Binding HasTransfer,

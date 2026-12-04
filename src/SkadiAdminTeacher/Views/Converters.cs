@@ -61,6 +61,10 @@ public class EventGlyphConverter : IValueConverter
             "registered" or "discovered" => "IconWifi",
             "restart" => "IconRefresh",
             "locked" => "IconLock",
+            "recycle_emptied" => "IconLock",
+            "restored" => "IconDownload",
+            "restore_error" or "vault_skipped" => "IconInfo",
+            "vault_purged" => "IconLock",
             "unlocked" => "IconUnlock",
             "profile_applied" => "IconShield",
             "custom_config" or "custom_config_reset" => "IconGear",
@@ -82,8 +86,9 @@ public class EventBrushConverter : IValueConverter
         {
             "files_sent" or "files_received" or "profile_applied"
                 or "custom_config" or "custom_config_reset" => "Accent",
-            "locked" or "blocked" or "files_error" => "Danger",
-            "unlocked" or "registered" or "discovered" => "Success",
+            "locked" or "blocked" or "files_error" or "recycle_emptied"
+                or "restore_error" or "vault_purged" or "vault_skipped" => "Danger",
+            "unlocked" or "registered" or "discovered" or "restored" => "Success",
             _ => "TextMuted"
         };
         return (SolidColorBrush)System.Windows.Application.Current.Resources[key];

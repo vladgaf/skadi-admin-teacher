@@ -21,6 +21,10 @@ public static class TeacherServer
 {
     public const int Port = 5123;
 
+    /// <summary>Порт с учётом переопределения (SKADI_PORT — для отладки параллельно с основным).</summary>
+    public static int EffectivePort =>
+        int.TryParse(Environment.GetEnvironmentVariable("SKADI_PORT"), out var p) ? p : Port;
+
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -31,7 +35,7 @@ public static class TeacherServer
         var builder = WebApplication.CreateBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services.AddDbContext<SkadiDb>();
-        builder.WebHost.UseUrls($"http://0.0.0.0:{Port}");
+        builder.WebHost.UseUrls($"http://0.0.0.0:{EffectivePort}");
 
         var app = builder.Build();
 
@@ -151,13 +155,21 @@ public static class TeacherServer
                 files = FileTransfer.Manifest(batch)
             };
 
+            // Команды восстановления из теневой корзины (неподтверждённые).
+            var restore = await db.RestoreCommands
+                .Where(c => c.MachineId == machine.MachineId)
+                .OrderBy(c => c.CreatedAt)
+                .Select(c => new { id = c.CmdId, itemId = c.ItemId, action = c.Action })
+                .ToListAsync();
+
             return Results.Json(new
             {
                 version,
                 profileId = machine.CustomRulesJson != null ? null : profile?.Id,
                 rules,
                 @override = overrideInfo,
-                files = filesInfo
+                files = filesInfo,
+                restore
             }, Json);
         });
 
@@ -270,11 +282,40 @@ public static class TeacherServer
             {
                 foreach (var ev in events.EnumerateArray())
                 {
+                    var type = ev.TryGetProperty("type", out var t) ? t.GetString() ?? "unknown" : "unknown";
+                    var payload = ev.TryGetProperty("payload", out var p) ? p : JsonDocument.Parse("{}").RootElement;
+
+                    // Служебные события корзины обрабатываются отдельно,
+                    // vault_sync в журнал не пишем (слишком объёмное).
+                    if (type == "vault_sync")
+                    {
+                        ApplyVaultSync(db, machine.MachineId, payload);
+                        continue;
+                    }
+                    if (type is "restored" or "vault_purged")
+                    {
+                        var cmdId = payload.TryGetProperty("id", out var cid)
+                            ? cid.GetString() ?? "" : "";
+                        var itemId = payload.TryGetProperty("itemId", out var iid)
+                            ? iid.GetString() ?? "" : "";
+                        db.RestoreCommands.RemoveRange(
+                            db.RestoreCommands.Where(c => c.CmdId == cmdId));
+                        db.VaultItems.RemoveRange(db.VaultItems
+                            .Where(v => v.MachineId == machine.MachineId && v.ItemId == itemId));
+                    }
+                    else if (type == "restore_error")
+                    {
+                        var cmdId = payload.TryGetProperty("id", out var cid)
+                            ? cid.GetString() ?? "" : "";
+                        db.RestoreCommands.RemoveRange(
+                            db.RestoreCommands.Where(c => c.CmdId == cmdId));
+                    }
+
                     db.Events.Add(new Event
                     {
                         MachineId = machine.MachineId,
-                        Type = ev.TryGetProperty("type", out var t) ? t.GetString() ?? "unknown" : "unknown",
-                        PayloadJson = ev.TryGetProperty("payload", out var p) ? p.GetRawText() : "{}"
+                        Type = type,
+                        PayloadJson = payload.GetRawText()
                     });
                 }
                 await db.SaveChangesAsync();
@@ -441,6 +482,113 @@ public static class TeacherServer
                 e.MachineId, e.Type, e.PayloadJson, e.CreatedAt
             }), Json);
         });
+
+        // ---------- Теневая корзина ----------
+
+        app.MapGet("/api/machines/{machineId}/vault", async (string machineId, SkadiDb db) =>
+        {
+            var items = await db.VaultItems
+                .Where(v => v.MachineId == machineId)
+                .OrderByDescending(v => v.DeletedAt)
+                .ToListAsync();
+            return Results.Json(items.Select(v => new
+            {
+                v.ItemId, v.FileName, v.OriginalPath, v.Size, v.DeletedAt
+            }), Json);
+        });
+
+        app.MapPost("/api/machines/{machineId}/vault/restore",
+            async (string machineId, HttpContext ctx, SkadiDb db) =>
+            {
+                await AddVaultCommands(db, ctx, machineId, "restore");
+                return Results.Ok();
+            });
+
+        app.MapPost("/api/machines/{machineId}/vault/purge",
+            async (string machineId, HttpContext ctx, SkadiDb db) =>
+            {
+                await AddVaultCommands(db, ctx, machineId, "purge");
+                return Results.Ok();
+            });
+    }
+
+    /// <summary>Ставит в очередь команды restore/purge для выбранных записей корзины.</summary>
+    private static async Task AddVaultCommands(
+        SkadiDb db, HttpContext ctx, string machineId, string action)
+    {
+        var req = await ReadJsonAsync(ctx);
+        var itemIds = req.GetProperty("itemIds").EnumerateArray()
+            .Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToList();
+
+        // Не дублируем команды на те же записи.
+        var pending = db.RestoreCommands
+            .Where(c => c.MachineId == machineId && itemIds.Contains(c.ItemId))
+            .Select(c => c.ItemId).ToHashSet();
+
+        foreach (var itemId in itemIds.Where(id => !pending.Contains(id)))
+        {
+            db.RestoreCommands.Add(new RestoreCommand
+            {
+                MachineId = machineId,
+                CmdId = Guid.NewGuid().ToString("N"),
+                ItemId = itemId,
+                Action = action
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Полный снапшот теневой корзины агента: upsert + удаление пропавших записей.</summary>
+    private static void ApplyVaultSync(SkadiDb db, string machineId, JsonElement payload)
+    {
+        if (!payload.TryGetProperty("items", out var items) ||
+            items.ValueKind != JsonValueKind.Array)
+            return;
+
+        var existing = db.VaultItems.Where(v => v.MachineId == machineId).ToList();
+        var byItemId = existing.ToDictionary(v => v.ItemId);
+        var seen = new HashSet<string>();
+
+        foreach (var el in items.EnumerateArray())
+        {
+            var itemId = el.TryGetProperty("itemId", out var iid)
+                ? iid.GetString() ?? "" : "";
+            if (itemId.Length == 0) continue;
+            seen.Add(itemId);
+
+            var fileName = el.TryGetProperty("fileName", out var fn)
+                ? fn.GetString() ?? "" : "";
+            var originalPath = el.TryGetProperty("originalPath", out var op)
+                ? op.GetString() ?? "" : "";
+            var size = el.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
+            var deletedAt = el.TryGetProperty("deletedAt", out var da) &&
+                            DateTime.TryParse(da.GetString(), out var parsed)
+                ? parsed.ToUniversalTime() : DateTime.UtcNow;
+
+            if (byItemId.TryGetValue(itemId, out var row))
+            {
+                row.FileName = fileName;
+                row.OriginalPath = originalPath;
+                row.Size = size;
+                row.DeletedAt = deletedAt;
+            }
+            else
+            {
+                db.VaultItems.Add(new RecycleVaultItem
+                {
+                    MachineId = machineId,
+                    ItemId = itemId,
+                    FileName = fileName,
+                    OriginalPath = originalPath,
+                    Size = size,
+                    DeletedAt = deletedAt
+                });
+            }
+        }
+
+        // Записи, пропавшие из снапшота (восстановлены или вытеснены), убираем.
+        var gone = existing.Where(v => !seen.Contains(v.ItemId)).ToList();
+        db.VaultItems.RemoveRange(gone);
     }
 
     // ---------- helpers ----------

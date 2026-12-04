@@ -47,6 +47,35 @@ public class Event
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>Запись теневой корзины машины (метаданные; сами файлы — на агенте).</summary>
+public class RecycleVaultItem
+{
+    public int Id { get; set; }
+    public string MachineId { get; set; } = "";
+
+    /// <summary>Идентификатор записи в хранилище агента (guid).</summary>
+    public string ItemId { get; set; } = "";
+    public string FileName { get; set; } = "";
+    public string OriginalPath { get; set; } = "";
+    public long Size { get; set; }
+    public DateTime DeletedAt { get; set; }
+}
+
+/// <summary>Команда восстановления/очистки записи корзины; живёт до подтверждения агентом.</summary>
+public class RestoreCommand
+{
+    public int Id { get; set; }
+    public string MachineId { get; set; } = "";
+
+    /// <summary>Публичный идентификатор команды (guid) — агент отвечает с ним в событии.</summary>
+    public string CmdId { get; set; } = "";
+    public string ItemId { get; set; } = "";
+
+    /// <summary>restore | purge</summary>
+    public string Action { get; set; } = "restore";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Партия файлов, разосланная на машины («Материалы» на рабочий стол).</summary>
 public class FileBatch
 {

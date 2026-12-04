@@ -11,6 +11,8 @@ public class SkadiDb : DbContext
     public DbSet<Event> Events => Set<Event>();
     public DbSet<FileBatch> FileBatches => Set<FileBatch>();
     public DbSet<FileTransferProgress> FileProgresses => Set<FileTransferProgress>();
+    public DbSet<RecycleVaultItem> VaultItems => Set<RecycleVaultItem>();
+    public DbSet<RestoreCommand> RestoreCommands => Set<RestoreCommand>();
 
     public static readonly string DataDir =
         Environment.GetEnvironmentVariable("SKADI_DATA_DIR")
@@ -43,7 +45,30 @@ public class SkadiDb : DbContext
             "ALTER TABLE Machines ADD COLUMN CustomRulesJson TEXT NULL",
             "ALTER TABLE Machines ADD COLUMN CustomConfigVersion INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE Machines ADD COLUMN DisplayName TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE FileBatches ADD COLUMN KeepMaterials INTEGER NOT NULL DEFAULT 0"
+            "ALTER TABLE FileBatches ADD COLUMN KeepMaterials INTEGER NOT NULL DEFAULT 0",
+            """
+            CREATE TABLE IF NOT EXISTS "VaultItems" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_VaultItems" PRIMARY KEY AUTOINCREMENT,
+                "MachineId" TEXT NOT NULL,
+                "ItemId" TEXT NOT NULL,
+                "FileName" TEXT NOT NULL,
+                "OriginalPath" TEXT NOT NULL,
+                "Size" INTEGER NOT NULL,
+                "DeletedAt" TEXT NOT NULL
+            )
+            """,
+            """CREATE UNIQUE INDEX IF NOT EXISTS "IX_VaultItems_MachineId_ItemId" ON "VaultItems" ("MachineId", "ItemId")""",
+            """
+            CREATE TABLE IF NOT EXISTS "RestoreCommands" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_RestoreCommands" PRIMARY KEY AUTOINCREMENT,
+                "MachineId" TEXT NOT NULL,
+                "CmdId" TEXT NOT NULL,
+                "ItemId" TEXT NOT NULL,
+                "Action" TEXT NOT NULL,
+                "CreatedAt" TEXT NOT NULL
+            )
+            """,
+            """CREATE UNIQUE INDEX IF NOT EXISTS "IX_RestoreCommands_CmdId" ON "RestoreCommands" ("CmdId")"""
         })
         {
             try { db.Database.ExecuteSqlRaw(sql); }
@@ -140,7 +165,9 @@ public static class DefaultProfiles
           {"name":"Запрет Roblox","type":"ExeName","target":"RobloxInstaller.exe;RobloxPlayer.exe;RobloxPlayerBeta.exe;RobloxPlayerLauncher.exe;RobloxStudio.exe;RobloxStudioLauncherBeta.exe;Roblox.exe;RobloxApp.exe;RobloxStudioBeta.exe","enabled":true},
           {"name":"Запрет Minecraft / TLauncher","type":"ExeName","target":"TLauncher.exe;Minecraft.exe;MinecraftLauncher.exe","enabled":true},
           {"name":"Запрет World of Tanks","type":"ExeName","target":"WorldOfTanks.exe","enabled":true},
-          {"name":"Запрет War Thunder","type":"ExeName","target":"aces.exe;aces_BE.exe;aces-min-cpu.exe;launcher.exe;wt_launcher.exe;eac_wt_mlauncher.exe","enabled":true}
+          {"name":"Запрет War Thunder","type":"ExeName","target":"aces.exe;aces_BE.exe;aces-min-cpu.exe;launcher.exe;wt_launcher.exe;eac_wt_mlauncher.exe","enabled":true},
+          {"name":"Запрет полного удаления файлов (Shift+Delete)","type":"PermanentDelete","target":"","enabled":true},
+          {"name":"Сохранять удалённые файлы для учителя","type":"RecycleVault","target":"","enabled":true}
         ]}
         """
     };
