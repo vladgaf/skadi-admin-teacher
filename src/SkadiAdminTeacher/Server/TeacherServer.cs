@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -29,6 +30,9 @@ public static class TeacherServer
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
+
+    /// <summary>Блокировки обработки отчётов по машине (защита уникальных индексов корзины).</summary>
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ReportLocks = new();
 
     public static async Task StartAsync(CancellationToken stopToken)
     {
@@ -70,7 +74,19 @@ public static class TeacherServer
                     return;
                 }
             }
-            await next();
+            try
+            {
+                await next();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or
+                JsonException or DecoderFallbackException)
+            {
+                // Битый JSON или не-UTF-8 тело (напр. curl из консоли с ANSI):
+                // отвечаем 400, а не роняем запрос с 500.
+                ctx.Response.StatusCode = 400;
+                if (!ctx.Response.HasStarted)
+                    await ctx.Response.WriteAsync("Bad request: invalid JSON");
+            }
         });
 
         MapAgentApi(app);
@@ -119,7 +135,22 @@ public static class TeacherServer
             machine.AgentVersion = version;
             machine.TokenHash = hash;
             machine.LastSeen = DateTime.UtcNow;
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Гонка: другой запрос уже успел создать запись с этим machineId
+                // (одновременная регистрация клонов). Перечитываем и обновляем её.
+                db.ChangeTracker.Clear();
+                machine = await db.Machines.FirstAsync(m => m.MachineId == machineId);
+                machine.Hostname = hostname;
+                machine.AgentVersion = version;
+                machine.TokenHash = hash;
+                machine.LastSeen = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+            }
 
             return Results.Json(new { token }, Json);
         });
@@ -236,6 +267,10 @@ public static class TeacherServer
             if (machine == null) return Results.Unauthorized();
 
             var req = await ReadJsonAsync(ctx);
+            // Клон с чужим токеном (из образа) не должен писать в чужую запись:
+            // 401 → агент перерегистрируется со своим machineId.
+            if (BodyMachineId(req) is { } hbId && hbId != machine.MachineId)
+                return Results.Unauthorized();
             machine.LastSeen = DateTime.UtcNow;
             if (req.TryGetProperty("displayName", out var dn) &&
                 dn.ValueKind == JsonValueKind.String)
@@ -278,6 +313,16 @@ public static class TeacherServer
             if (machine == null) return Results.Unauthorized();
 
             var req = await ReadJsonAsync(ctx);
+            // См. heartbeat: клон с чужим токеном получает 401 и перерегистрируется.
+            if (BodyMachineId(req) is { } repId && repId != machine.MachineId)
+                return Results.Unauthorized();
+
+            // Отчёты одной машины обрабатываем по одному: параллельные vault_sync
+            // (напр. с клонов) иначе упираются в UNIQUE (MachineId, ItemId).
+            var gate = ReportLocks.GetOrAdd(machine.MachineId, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ctx.RequestAborted);
+            try
+            {
             if (req.TryGetProperty("events", out var events))
             {
                 foreach (var ev in events.EnumerateArray())
@@ -319,6 +364,11 @@ public static class TeacherServer
                     });
                 }
                 await db.SaveChangesAsync();
+            }
+            }
+            finally
+            {
+                gate.Release();
             }
             return Results.Ok();
         });
@@ -574,7 +624,9 @@ public static class TeacherServer
             }
             else
             {
-                db.VaultItems.Add(new RecycleVaultItem
+                // Дубль itemId внутри одного снапшота обновит только что созданную
+                // запись, а не добавит вторую (UNIQUE по MachineId+ItemId).
+                var added = new RecycleVaultItem
                 {
                     MachineId = machineId,
                     ItemId = itemId,
@@ -582,7 +634,9 @@ public static class TeacherServer
                     OriginalPath = originalPath,
                     Size = size,
                     DeletedAt = deletedAt
-                });
+                };
+                db.VaultItems.Add(added);
+                byItemId[itemId] = added;
             }
         }
 
@@ -613,6 +667,13 @@ public static class TeacherServer
         var hash = HashToken(token);
         return await db.Machines.FirstOrDefaultAsync(m => m.TokenHash == hash);
     }
+
+    /// <summary>machineId из тела запроса, если агент его прислал.</summary>
+    private static string? BodyMachineId(JsonElement req) =>
+        req.TryGetProperty("machineId", out var mid) &&
+        mid.ValueKind == JsonValueKind.String
+            ? mid.GetString()
+            : null;
 
     private static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

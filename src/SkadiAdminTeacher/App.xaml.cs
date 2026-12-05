@@ -8,12 +8,25 @@ namespace SkadiAdminTeacher;
 
 public partial class App : System.Windows.Application
 {
+    private const string MutexName = "SkadiAdminTeacher_SingleInstance";
+    private Mutex? _mutex;
     private readonly CancellationTokenSource _serverStop = new();
     private WinForms.NotifyIcon? _tray;
     private MainWindow? _main;
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        _mutex = new Mutex(true, MutexName, out bool createdNew);
+        if (!createdNew)
+        {
+            // Второй экземпляр не должен подниматься: Kestrel упадёт на занятом
+            // порту или начнёт молча работать без сервера.
+            System.Windows.MessageBox.Show("Skadi Teacher уже запущен.", "Skadi Teacher",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+
         base.OnStartup(e);
         SkadiDb.Initialize();
         FileTransfer.CleanupOldBatches();
@@ -54,6 +67,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _tray?.Dispose();
+        _mutex?.ReleaseMutex();
         base.OnExit(e);
     }
 }
