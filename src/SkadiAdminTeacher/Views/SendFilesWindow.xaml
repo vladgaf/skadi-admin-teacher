@@ -34,7 +34,7 @@
                                     <Ellipse Width="8" Height="8" VerticalAlignment="Center"
                                              Fill="{Binding Online,
                                                      Converter={StaticResource StatusBrush}}"/>
-                                    <TextBlock Text="{Binding Hostname}" Margin="8,0,0,0"/>
+                                    <TextBlock Text="{Binding Label}" Margin="8,0,0,0"/>
                                     <TextBlock Text="{Binding OfflineNote}" Margin="6,0,0,0"
                                                Foreground="{StaticResource TextMuted}"/>
                                 </StackPanel>
@@ -57,8 +57,10 @@
                 <TextBlock Text="Перетащите файлы или папки сюда" VerticalAlignment="Center"
                            Foreground="{StaticResource TextMuted}"/>
                 <Button Content="Файлы…" Margin="14,0,0,0" Padding="16,4"
+                        ToolTip="Можно выбрать несколько файлов; файлы и папки складываются в один список"
                         Click="Browse_Click"/>
-                <Button Content="Папка…" Margin="8,0,0,0" Padding="16,4"
+                <Button Content="Папки…" Margin="8,0,0,0" Padding="16,4"
+                        ToolTip="Можно выбрать несколько папок; файлы и папки складываются в один список"
                         Click="BrowseFolder_Click"/>
             </StackPanel>
         </Border>

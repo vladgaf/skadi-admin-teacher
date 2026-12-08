@@ -18,7 +18,16 @@ public partial class SendFilesWindow : Window
         private bool _isSelected = true;
 
         public string MachineId { get; set; } = "";
+        public string DisplayName { get; set; } = "";
         public string Hostname { get; set; } = "";
+
+        /// <summary>Понятное имя, а в скобках hostname, если отличается.</summary>
+        public string Label =>
+            string.IsNullOrWhiteSpace(DisplayName) ||
+            string.Equals(DisplayName, Hostname, StringComparison.OrdinalIgnoreCase)
+                ? (string.IsNullOrWhiteSpace(DisplayName) ? Hostname : DisplayName)
+                : $"{DisplayName} ({Hostname})";
+
         public bool Online { get; set; }
         public string OfflineNote => Online ? "" : "(offline — получит при подключении)";
 
@@ -77,11 +86,14 @@ public partial class SendFilesWindow : Window
         FilesList.ItemsSource = _files;
 
         using var db = new SkadiDb();
-        foreach (var m in db.Machines.OrderBy(m => m.Hostname).ToList())
+        foreach (var m in db.Machines.ToList()
+                     .OrderBy(m => string.IsNullOrWhiteSpace(m.DisplayName)
+                         ? m.Hostname : m.DisplayName))
         {
             _machines.Add(new MachineRow
             {
                 MachineId = m.MachineId,
+                DisplayName = m.DisplayName,
                 Hostname = m.Hostname,
                 Online = (DateTime.UtcNow - m.LastSeen).TotalSeconds < 90
             });
@@ -146,12 +158,13 @@ public partial class SendFilesWindow : Window
 
     private void BrowseFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new System.Windows.Forms.FolderBrowserDialog
+        var dialog = new Microsoft.Win32.OpenFolderDialog
         {
-            Description = "Папка для отправки"
+            Multiselect = true,
+            Title = "Папки для отправки"
         };
-        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-            AddFiles(new[] { dialog.SelectedPath });
+        if (dialog.ShowDialog(this) == true)
+            AddFiles(dialog.FolderNames);
     }
 
     private void RemoveSelected_Click(object sender, RoutedEventArgs e)
